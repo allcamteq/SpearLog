@@ -35,16 +35,7 @@ const DAILY_LIMITS: Record<Provider, { perUser: number; global: number }> = {
   stormglass: { perUser: 10, global: 22 },
 };
 
-/**
- * Increments today's usage counter for `provider`/`userId` and reports whether the
- * per-user and app-wide daily caps still allow it. Call once per user-visible
- * provider action (not per raw HTTP request), passing `cost` when one action
- * makes several upstream calls — trip planning spends two Stormglass requests.
- */
-export async function checkProviderQuota(userId: number, provider: Provider, cost = 1): Promise<boolean> {
-  const day = new Date().toISOString().slice(0, 10);
-  const { perUser, global } = DAILY_LIMITS[provider];
-
+async function usageToday(userId: number, provider: Provider, day: string): Promise<{ user: number; global: number }> {
   const [userRow] = await db
     .select({ count: providerUsage.count })
     .from(providerUsage)
@@ -53,16 +44,45 @@ export async function checkProviderQuota(userId: number, provider: Provider, cos
     .select({ total: sql<number>`coalesce(sum(${providerUsage.count}), 0)` })
     .from(providerUsage)
     .where(and(eq(providerUsage.provider, provider), eq(providerUsage.day, day)));
+  return { user: userRow?.count ?? 0, global: globalRow?.total ?? 0 };
+}
 
-  if ((userRow?.count ?? 0) + cost > perUser || (globalRow?.total ?? 0) + cost > global) return false;
+function utcDay(): string {
+  return new Date().toISOString().slice(0, 10);
+}
 
+/**
+ * Reports whether the per-user and app-wide daily caps still allow `cost` more
+ * of `provider`, without counting anything. Pair with `recordProviderUsage`
+ * when the real cost is only known afterwards — trip planning reads a shared
+ * cache, so a plan can cost two Stormglass requests, one, or none.
+ */
+export async function hasProviderQuota(userId: number, provider: Provider, cost = 1): Promise<boolean> {
+  const { perUser, global } = DAILY_LIMITS[provider];
+  const used = await usageToday(userId, provider, utcDay());
+  return used.user + cost <= perUser && used.global + cost <= global;
+}
+
+/** Adds `cost` to today's usage counter for `provider`/`userId`. */
+export async function recordProviderUsage(userId: number, provider: Provider, cost = 1): Promise<void> {
+  if (cost <= 0) return;
   await db
     .insert(providerUsage)
-    .values({ provider, userId, day, count: cost })
+    .values({ provider, userId, day: utcDay(), count: cost })
     .onConflictDoUpdate({
       target: [providerUsage.provider, providerUsage.userId, providerUsage.day],
       set: { count: sql`${providerUsage.count} + ${cost}` },
     });
+}
 
+/**
+ * Increments today's usage counter for `provider`/`userId` and reports whether the
+ * per-user and app-wide daily caps still allow it. Call once per user-visible
+ * provider action (not per raw HTTP request), passing `cost` when one action
+ * makes several upstream calls.
+ */
+export async function checkProviderQuota(userId: number, provider: Provider, cost = 1): Promise<boolean> {
+  if (!(await hasProviderQuota(userId, provider, cost))) return false;
+  await recordProviderUsage(userId, provider, cost);
   return true;
 }

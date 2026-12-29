@@ -1,9 +1,9 @@
 /**
  * The single place the public contact address is defined.
  *
- * The privacy policy grants rights — account and data deletion, correction —
- * that currently have no self-service route, so they can only be exercised by
- * writing to a human. That makes this address part of the policy rather than
+ * The privacy policy grants rights — data correction, and account deletion for
+ * someone who can no longer sign in — that have no self-service route, so they
+ * can only be exercised by writing to a human. That makes this address part of the policy rather than
  * decoration: if it stops resolving, the policy is making a promise the app
  * can't keep.
  *

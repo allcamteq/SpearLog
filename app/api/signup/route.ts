@@ -14,7 +14,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Too many accounts created from this address. Try again later." }, { status: 429 });
   }
 
-  const body = await request.json();
+  const body = await request.json().catch(() => null);
   const parsed = signupSchema.safeParse(body);
 
   if (!parsed.success) {

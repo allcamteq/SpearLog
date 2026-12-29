@@ -35,6 +35,8 @@ export function MarkExportCsvButton({ marks }: { marks?: MarkRow[] }) {
   }
 
   return (
+    // A file download from an API route, not a page navigation, so it must stay a plain link.
+    // eslint-disable-next-line @next/next/no-html-link-for-pages
     <a href={href} className={button("primary")}>
       Export CSV
     </a>

@@ -19,7 +19,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Daily conditions-lookup limit reached. Try again tomorrow." }, { status: 429 });
   }
 
-  const body = await request.json();
+  const body = await request.json().catch(() => null);
   const parsed = bodySchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json({ error: "Location and date are required" }, { status: 400 });

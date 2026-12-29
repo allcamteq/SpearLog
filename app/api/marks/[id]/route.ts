@@ -21,7 +21,7 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
   if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const { id } = await params;
-  const body = await request.json();
+  const body = await request.json().catch(() => null);
   const parsed = markSchema.safeParse(body);
 
   if (!parsed.success) {

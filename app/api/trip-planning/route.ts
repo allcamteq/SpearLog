@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getUserId } from "@/lib/auth-helpers";
 import { planTrip, StormglassError } from "@/lib/trip-conditions";
-import { checkProviderQuota } from "@/lib/rate-limit";
+import { hasProviderQuota, recordProviderUsage } from "@/lib/rate-limit";
 
 // Stormglass serves roughly a week of history and ten days of forecast; asking
 // outside that returns a window with no usable hours rather than an error, so
@@ -46,15 +46,26 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  // One evaluation spends two Stormglass requests: the hourly forecast and the tides.
-  if (!(await checkProviderQuota(userId, "stormglass", 2))) {
+  // One evaluation needs the hourly forecast and the tides. Both are cached and
+  // shared across users, so it spends between zero and two Stormglass requests;
+  // require room for the worst case, then count what was actually spent.
+  if (!(await hasProviderQuota(userId, "stormglass", 2))) {
     return NextResponse.json({ error: "Daily conditions-lookup limit reached. Try again tomorrow." }, { status: 429 });
   }
 
   try {
-    return NextResponse.json(await planTrip(userId, parsed.data));
+    const { plan, stormglassRequests } = await planTrip(userId, parsed.data);
+    await recordProviderUsage(userId, "stormglass", stormglassRequests);
+    return NextResponse.json(plan);
   } catch (error) {
     if (error instanceof StormglassError) {
+      // A lookup that failed upstream never reaches the cache, so the plan
+      // can't report what it spent. Count the worst case: otherwise repeatedly
+      // planning a place with no marine data would drain the shared allowance
+      // without ever touching this user's own limit.
+      if (error.code !== "missing_key") {
+        await recordProviderUsage(userId, "stormglass", 2).catch(() => {});
+      }
       const status =
         error.code === "missing_key" || error.code === "unauthorized"
           ? 500

@@ -2,13 +2,8 @@ import { find as findTimeZone } from "geo-tz/now";
 import { geocodeLocation } from "@/lib/geocode";
 import { getSavedLocationGeocode } from "@/db/queries/options";
 import { listSessions } from "@/db/queries/sessions";
-import {
-  getTideExtremes,
-  getMarineForecast,
-  StormglassError,
-  type ForecastHour,
-  type TideExtreme,
-} from "@/lib/stormglass";
+import { StormglassError, type ForecastHour, type TideExtreme } from "@/lib/stormglass";
+import { getCachedMarineForecast, getCachedTideExtremes } from "@/lib/forecast-cache";
 import {
   zonedTimeToUtc,
   formatTimeInZone,
@@ -239,12 +234,17 @@ function summariseLog(
 
 /**
  * Resolves a location, pulls the forecast and tides around the target date, and
- * scores the day. Costs two Stormglass requests: one hourly forecast covering
+ * scores the day. Needs two Stormglass lookups: one hourly forecast covering
  * the day plus the three days of swell history before it, and one set of tide
  * extremes covering the surrounding fortnight so the day can be placed on the
- * local spring/neap cycle.
+ * local spring/neap cycle. Both go through lib/forecast-cache.ts, so
+ * `stormglassRequests` reports how many were actually spent (0 to 2) for the
+ * caller to count against the daily quota.
  */
-export async function planTrip(userId: number, request: TripPlanRequest): Promise<TripPlan> {
+export async function planTrip(
+  userId: number,
+  request: TripPlanRequest
+): Promise<{ plan: TripPlan; stormglassRequests: number }> {
   const { location, country, date, workingDepthM, shoreFacingDeg, estuaryInfluence } = request;
 
   // Prefer a geocode verified via "Check location" in Maintenance over a fresh
@@ -263,11 +263,11 @@ export async function planTrip(userId: number, request: TripPlanRequest): Promis
   const dayStart = zonedTimeToUtc(date, "00:00", timeZone);
   const dayEnd = zonedTimeToUtc(addDays(date, 1), "00:00", timeZone);
 
-  const [forecast, extremes, loggedSessions] = await Promise.all([
+  const [forecastResult, extremesResult, loggedSessions] = await Promise.all([
     // Three days of history ahead of the day itself: the guide's 24-72 h
     // recovery window after a blow is what decides whether the sand has settled.
-    getMarineForecast(lat, lng, new Date(dayStart.getTime() - 3 * DAY_MS).toISOString(), dayEnd.toISOString()),
-    getTideExtremes(
+    getCachedMarineForecast(lat, lng, new Date(dayStart.getTime() - 3 * DAY_MS).toISOString(), dayEnd.toISOString()),
+    getCachedTideExtremes(
       lat,
       lng,
       zonedTimeToUtc(addDays(date, -7), "00:00", timeZone).toISOString(),
@@ -275,11 +275,17 @@ export async function planTrip(userId: number, request: TripPlanRequest): Promis
     ).catch((error) => {
       // A site with no tide station nearby should still get a rating from swell
       // and wind, with the stream factor simply marked unavailable.
-      if (error instanceof StormglassError && error.code === "no_data") return [] as TideExtreme[];
+      // The failed lookup still spent a request, so it is counted as fresh.
+      if (error instanceof StormglassError && error.code === "no_data") {
+        return { data: [] as TideExtreme[], fresh: true };
+      }
       throw error;
     }),
     listSessions(userId, { location }),
   ]);
+  const forecast = forecastResult.data;
+  const extremes = extremesResult.data;
+  const stormglassRequests = Number(forecastResult.fresh) + Number(extremesResult.fresh);
 
   const slackWindows = deriveSlackWindows(extremes, dayStart.getTime(), dayEnd.getTime(), timeZone);
 
@@ -346,7 +352,7 @@ export async function planTrip(userId: number, request: TripPlanRequest): Promis
 
   const log = summariseLog(loggedSessions, snapshot, evidence);
 
-  return {
+  const plan: TripPlan = {
     ...scored,
     location,
     resolvedAddress,
@@ -396,6 +402,8 @@ export async function planTrip(userId: number, request: TripPlanRequest): Promis
       })),
     log,
   };
+
+  return { plan, stormglassRequests };
 }
 
 export { StormglassError };

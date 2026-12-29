@@ -9,7 +9,7 @@ export default function PrivacyPage() {
     <div className="flex flex-col gap-6">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Privacy policy</h1>
-        <p className="mt-1 text-sm text-muted">Last updated October 2026.</p>
+        <p className="mt-1 text-sm text-muted">Last updated December 2026.</p>
       </div>
 
       <section className={`${cardClass} flex flex-col gap-4 p-5 text-sm leading-relaxed`}>
@@ -68,6 +68,10 @@ export default function PrivacyPage() {
               fetch tide, current, or weather conditions for a session.
             </li>
             <li>
+              <span className="text-foreground">Resend</span> — receives your email address when you ask for a
+              password reset, so the link can be delivered.
+            </li>
+            <li>
               <span className="text-foreground">Vercel</span> — hosts the app.
             </li>
             <li>
@@ -80,8 +84,9 @@ export default function PrivacyPage() {
         <div>
           <h2 className="mb-1 font-semibold">Deleting your data</h2>
           <p className="text-muted">
-            There isn&apos;t a self-service &quot;delete my account&quot; button yet. If you&apos;d like your account
-            and all associated data deleted, email{" "}
+            You can delete your account yourself from the Account page. It asks for your password, then permanently
+            removes your account and everything you logged: sessions, catches, marks and saved lists. It can&apos;t
+            be undone. If you can&apos;t sign in, email{" "}
             <a className="text-accent hover:underline" href={CONTACT_MAILTO}>
               {CONTACT_EMAIL}
             </a>{" "}
@@ -97,7 +102,7 @@ export default function PrivacyPage() {
             <a className="text-accent hover:underline" href={CONTACT_MAILTO}>
               {CONTACT_EMAIL}
             </a>
-            . It is the only route for the requests above, so it is monitored.
+            . It is monitored.
           </p>
         </div>
 

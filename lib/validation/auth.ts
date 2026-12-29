@@ -19,5 +19,15 @@ export const resetConfirmSchema = z.object({
   password: z.string().min(8, "Password must be at least 8 characters"),
 });
 
+export const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1),
+  // Same floor as signup and reset.
+  newPassword: z.string().min(8, "Password must be at least 8 characters"),
+});
+
+export const deleteAccountSchema = z.object({
+  password: z.string().min(1),
+});
+
 export type ResetRequestInput = z.infer<typeof resetRequestSchema>;
 export type ResetConfirmInput = z.infer<typeof resetConfirmSchema>;
